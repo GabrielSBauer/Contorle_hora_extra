@@ -237,6 +237,12 @@
     letter-spacing: -0.5px;
   }
 
+  .resultado-tolerancia {
+    background-color: #fff3e0;
+    border-color: #9a5b00;
+    color: #9a5b00;
+  }
+
   .saldo-positivo {
     color: var(--cor-positivo);
     border-color: var(--cor-positivo);
@@ -533,8 +539,14 @@
         </div>
 
         <div class="bloco">
-          <h2>Saída Normal (8h30 totais)</h2>
+          <h2>Saída Normal (<span class="txt-jornada">8h30</span> totais)</h2>
           <input type="time" id="saidaNormal" class="input-resultado">
+        </div>
+
+        <div class="bloco">
+          <h2>Saída com tolerância (−10 min)</h2>
+          <div id="saidaTolerancia" class="resultado resultado-tolerancia">--:--</div>
+          <div class="dica" id="dicaTolerancia">A empresa tolera 10 min: sair a partir deste horário não gera desconto.</div>
         </div>
 
         <div class="bloco">
@@ -543,7 +555,7 @@
         </div>
 
         <div class="info">
-          <div>Base de Cálculo: <strong>8h30 + 1h Almoço</strong></div>
+          <div>Base de Cálculo: <strong><span class="txt-jornada">8h30</span> + 1h Almoço</strong></div>
         </div>
       </div>
 
@@ -563,10 +575,11 @@
         <div class="bloco">
           <h2>Saldo do Dia</h2>
           <div id="saldoHoraExtra" aria-live="polite" class="resultado">--:--</div>
+          <div class="dica" id="saldoDica"></div>
         </div>
 
         <div class="info">
-          <div>Base de Cálculo: <strong>8h30 + 1h Almoço</strong></div>
+          <div>Base de Cálculo: <strong><span class="txt-jornada">8h30</span> + 1h Almoço</strong></div>
         </div>
       </div>
 
@@ -861,9 +874,25 @@
   const entradaInput = document.getElementById('entrada');
   const saidaNormalInput = document.getElementById('saidaNormal');
   const saidaMaximaDiv = document.getElementById('saidaMaxima');
+  const saidaToleranciaDiv = document.getElementById('saidaTolerancia');
 
-  const MINUTOS_JORNADA = 570; // 9h30
+  //  Jornada diária (sem almoço): 8h30 até 15/12/2026; 8h24 a partir de
+  //  16/12/2026 (EC 141/2026, Ribeirão Preto/CLT). Mais 1h de almoço.
+  const MINUTOS_ALMOCO = 60;
   const MINUTOS_EXTRA_MAX = 90; // 1h30
+  const MINUTOS_TOLERANCIA = 10; // tolerância da empresa
+  const INICIO_JORNADA_NOVA = new Date(2026, 11, 16);
+
+  function minutosJornada() {
+    const trabalho = new Date() >= INICIO_JORNADA_NOVA ? 504 : 510;
+    return trabalho + MINUTOS_ALMOCO;
+  }
+  const MINUTOS_JORNADA = minutosJornada();
+
+  document.querySelectorAll('.txt-jornada').forEach(e => {
+    const t = MINUTOS_JORNADA - MINUTOS_ALMOCO;
+    e.textContent = `${Math.floor(t / 60)}h${String(t % 60).padStart(2, '0')}`;
+  });
 
   function calcularHorario(hora, minutosAdicionar) {
     const [h, m] = hora.split(':').map(Number);
@@ -880,6 +909,7 @@
       const saidaCalculada = calcularHorario(entradaInput.value, MINUTOS_JORNADA);
       saidaNormalInput.value = saidaCalculada;
       saidaMaximaDiv.textContent = calcularHorario(saidaCalculada, MINUTOS_EXTRA_MAX);
+      saidaToleranciaDiv.textContent = calcularHorario(saidaCalculada, -MINUTOS_TOLERANCIA);
     } else {
       limparCamposPlanejamento('entrada');
     }
@@ -890,6 +920,7 @@
       const entradaCalculada = calcularHorario(saidaNormalInput.value, -MINUTOS_JORNADA);
       entradaInput.value = entradaCalculada;
       saidaMaximaDiv.textContent = calcularHorario(saidaNormalInput.value, MINUTOS_EXTRA_MAX);
+      saidaToleranciaDiv.textContent = calcularHorario(saidaNormalInput.value, -MINUTOS_TOLERANCIA);
     } else {
       limparCamposPlanejamento('saida');
     }
@@ -899,9 +930,11 @@
     if (origem === 'entrada') {
       saidaNormalInput.value = '';
       saidaMaximaDiv.textContent = '--:--';
+      saidaToleranciaDiv.textContent = '--:--';
     } else if (origem === 'saida') {
       entradaInput.value = '';
       saidaMaximaDiv.textContent = '--:--';
+      saidaToleranciaDiv.textContent = '--:--';
     }
   }
 
@@ -912,6 +945,7 @@
   const saidaRealInput = document.getElementById('saidaReal');
   const saldoDiv = document.getElementById('saldoHoraExtra');
   let saldoMinutosAtual = null;
+  const saldoDica = document.getElementById('saldoDica');
 
   function atualizarSaldo() {
     const horaEntrada = entradaRealInput.value;
@@ -929,7 +963,11 @@
       }
 
       const tempoTotalTrabalhado = minutosSaida - minutosEntrada;
-      const saldoMinutos = tempoTotalTrabalhado - MINUTOS_JORNADA;
+      //  Tolerância da empresa: diferença de até 10 min (para mais ou para
+      //  menos) não gera desconto nem hora extra.
+      let saldoMinutos = tempoTotalTrabalhado - MINUTOS_JORNADA;
+      const dentroTolerancia = saldoMinutos !== 0 && Math.abs(saldoMinutos) <= MINUTOS_TOLERANCIA;
+      if (dentroTolerancia) saldoMinutos = 0;
       saldoMinutosAtual = saldoMinutos;
 
       const sinal = saldoMinutos >= 0 ? "+" : "-";
@@ -939,11 +977,14 @@
 
       saldoDiv.textContent = `${sinal} ${String(hSaldo).padStart(2,'0')}:${String(mSaldo).padStart(2,'0')}`;
       saldoDiv.className = 'resultado ' + (saldoMinutos >= 0 ? 'saldo-positivo' : 'saldo-negativo');
+      saldoDiv.title = dentroTolerancia ? 'Dentro da tolerância de 10 min: sem desconto e sem hora extra.' : '';
+      saldoDica.textContent = dentroTolerancia ? 'Dentro da tolerância de 10 min: sem desconto e sem hora extra.' : '';
 
     } else {
       saldoMinutosAtual = null;
       saldoDiv.textContent = '--:--';
       saldoDiv.className = 'resultado';
+      saldoDica.textContent = '';
     }
   }
 
